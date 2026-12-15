@@ -207,12 +207,14 @@ button[id*="cast"]:not(#cast),
 <script>
 window.VK_PLAY_APP_ID = 52715;
 window.vkPlayApi = null;
-if (typeof iframeApi === "function") {
-    iframeApi({ appid: window.VK_PLAY_APP_ID, getLoginStatus: true }).then(function(api) {
-        window.vkPlayApi = api;
-    });
-}
+window.vkPlayReady = (typeof iframeApi === "function")
+    ? iframeApi({ appid: window.VK_PLAY_APP_ID, getLoginStatus: true }).then(function(api) {
+          window.vkPlayApi = api;
+          return api;
+      })
+    : Promise.resolve(null);
 </script>
+
 </head>
 <body>
 <div id="game">
@@ -636,7 +638,8 @@ aimHit.addEventListener("pointerdown",function(e){var p=aimPoint(e);
  }
 });
 updateAimLayer();window.addEventListener("load",updateAimLayer);window.addEventListener("wildwaters:location",function(){setTimeout(updateAimLayer,60)});if(window.ResizeObserver){new ResizeObserver(updateAimLayer).observe(document.getElementById("waterAnim"));}
-function updateBaitHud(){try{localStorage.setItem("wwBaitStock",JSON.stringify(baitStock));localStorage.setItem("wwSelectedBait",selectedBait);localStorage.setItem("wwChumCasts",String(chumCasts));if(fishBait)localStorage.setItem("wwFishBait",JSON.stringify(fishBait));else localStorage.removeItem("wwFishBait")}catch(e){}const names={worm:"🪱 Червь",shrimp:"🦐 Креветка",premium:"🐟 Дорогая наживка",dough:"🍞 Хлеб/тесто",lure:"✨ Блесна",none:"🚫 Без наживки"};const label=fishBait?("🐟 Рыба-наживка: "+fishBait.name+" · "+wwFmtWeight(fishBait.weight)):selectedBait==="none"?names.none:names[selectedBait]+" · "+(Number(baitStock[selectedBait])||0);$("baitHud").textContent=label+(chumCasts>0?" · 🌾 "+chumCasts:"");}
+function updateBaitHud(){try{localStorage.setItem("wwBaitStock",JSON.stringify(baitStock));localStorage.setItem("wwSelectedBait",selectedBait);localStorage.setItem("wwChumCasts",String(chumCasts));if(fishBait)localStorage.setItem("wwFishBait",JSON.stringify(fishBait));else localStorage.removeItem("wwFishBait")}catch(e){}const names={worm:"🪱 Червь",shrimp:"🦐 Креветка",premium:"🐟 Дорогая наживка",dough:"🍞 Хлеб/тесто",lure:"✨ Блесна",none:"🚫 Без наживки"};const label=fishBait?("🐟 Живец: "+fishBait.name+" · "+wwFmtWeight(fishBait.weight)+(fishBait.count>1?" ×"+fishBait.count:"")):selectedBait==="none"?names.none:names[selectedBait]+" · "+(Number(baitStock[selectedBait])||0);$("baitHud").textContent=label+(chumCasts>0?" · 🌾 "+chumCasts:"");}
+
 updateBaitHud();
 function animateCast(toX,toY,cb){
   const bob=$("bobber"), line=$("linePath");
@@ -684,7 +687,8 @@ function cast(){if(state!=="idle")return;if(basketDamaged){show("⚠️ Садо
  // Validate the selected bait BEFORE consuming it. A failed cast must never waste bait.
  const baitLocationRules={worm:["mountain","forest","river","north","delta","swamp","coast","jungle","canyon","hiddenForest","highLake","deepIsland","ancientDepth"],shrimp:["mountain","forest","river","north","delta","swamp","canyon","hiddenForest","highLake","coast","jungle","deepIsland","ancientDepth"],premium:["forest","river","north","delta","swamp","coast","jungle","canyon","hiddenForest","highLake","deepIsland","ancientDepth"],dough:["forest","river","delta","swamp","hiddenForest","mountain","north","highLake","ancientDepth"],lure:["mountain","forest","river","north","delta","swamp","canyon","hiddenForest","highLake","coast","jungle","deepIsland"]};
  if(!fishBait&&baitStock[selectedBait]>0&&!(baitLocationRules[selectedBait]||[]).includes(currentLocation)){show("⛔ Эта наживка не подходит для данного водоёма. Она не потрачена — выбери другую наживку или локацию.");return;}
- let usedBait=null;if(fishBait){usedBait={type:"fish",name:fishBait.name,weight:Number(fishBait.weight)||0};fishBait=null;updateBaitHud()}else if(selectedBait!=="none"&&(Number(baitStock[selectedBait])||0)>0){usedBait=selectedBait;baitStock[selectedBait]=Math.max(0,(Number(baitStock[selectedBait])||0)-1);updateBaitHud()}else{selectedBait="none";updateBaitHud();show("🚫 Ловля без наживки — доступна только мелкая рыба");setTimeout(()=>show(""),1500)}window._wwUsedBait=usedBait;suppressAim();updateCancelBtn();animateCast(castPoint.x,castPoint.y,function(){state="waiting";setRodMode("idle");updateCancelBtn();show("🎣 Ждём поклёвку...");castTimer=setTimeout(bite,biteDelay(usedBait))});}
+ let usedBait=null;if(fishBait){usedBait={type:"fish",name:fishBait.name,weight:Number(fishBait.weight)||0};if(fishBait&&fishBait.count>1){fishBait.count--}else{fishBait=null}
+;updateBaitHud()}else if(selectedBait!=="none"&&(Number(baitStock[selectedBait])||0)>0){usedBait=selectedBait;baitStock[selectedBait]=Math.max(0,(Number(baitStock[selectedBait])||0)-1);updateBaitHud()}else{selectedBait="none";updateBaitHud();show("🚫 Ловля без наживки — доступна только мелкая рыба");setTimeout(()=>show(""),1500)}window._wwUsedBait=usedBait;suppressAim();updateCancelBtn();animateCast(castPoint.x,castPoint.y,function(){state="waiting";setRodMode("idle");updateCancelBtn();show("🎣 Ждём поклёвку...");castTimer=setTimeout(bite,biteDelay(usedBait))});}
 function bite(){
  if(state!=="waiting")return;state="bite";setRodMode("bite");updateCancelBtn();
  const bob=$("bobber");bob.className="nibble";show("🐟 Поклёвка...");
@@ -829,7 +833,7 @@ function strike(){
    // допускаем базовые виды, чтобы улов не зацикливался на одном окуне.
    const marineLocations=["coast","jungle","deepIsland"];
    const smallNames=marineLocations.includes(currentLocation)
-     ? ["Скумбрия","Камбала","Килька"]
+     ? ["Скумбрия","Камбала","Килька","Сардина"]
      : currentLocation==="canyon" ? ["Окунь","Гольян","Пескарь"]
      : currentLocation==="hiddenForest" ? ["Пескарь"]
      : currentLocation==="north" ? ["Гольян","Пескарь","Хариус"]
@@ -857,7 +861,7 @@ function strike(){
  let sizeRoll=Math.random();if(used==="shrimp")sizeRoll=Math.min(0.999,Math.pow(sizeRoll,0.68));else if(used==="premium")sizeRoll=Math.min(0.999,Math.pow(sizeRoll,0.42));
  fish={name:chosen.name,weight:min+sizeRoll*(max-min),rare:!!chosen.rare};fishEnergy=100;tension=20;slackFrames=0;window._wwUsedBait=null;if(chumCasts>0)chumCasts--;updateBaitHud();state="fight"
 }
-function action(type){if(state!=="fight")return;let big=Math.min(1,(fish.weight-.4)/8);const steel=localStorage.getItem("wwReward_steelControl")==="1"?0.9:1;if(type==="reel"){slackFrames=0;fishEnergy-=6.2-2.0*big;tension+=((rodUpgrade?13:20)+(lineUpgrade?6:14)*big)*(localStorage.getItem("wwTrade_reel")==="1"?0.78:1)*steel}else{tension-=(lineUpgrade?12:10)-1.5*big;show("↘️ Леска ослаблена");setTimeout(()=>show(""),700)}tension=Math.max(6,Math.min(100,tension));slackFrames=tension<=8?slackFrames+1:0;if(tension>=(localStorage.getItem("wwTrade_net")==="1"?96:92)){breakLine();return}fishEnergy=Math.max(0,fishEnergy)}
+function action(type){if(state!=="fight")return;let big=Math.min(1,(fish.weight-.4)/8);const lvBonus=Math.min(0.30,Math.max(0,(fisherLevel()-1)*0.015));const steel=localStorage.getItem("wwReward_steelControl")==="1"?0.9:1;if(type==="reel"){slackFrames=0;fishEnergy-=(6.2-2.0*big)*(1+lvBonus*0.6);tension+=((rodUpgrade?7:10)+(lineUpgrade?4:8)*big)*(localStorage.getItem("wwTrade_reel")==="1"?0.78:1)*(1-lvBonus)*steel}else{tension-=(lineUpgrade?12:10)-1.5*big;show("↘️ Леска ослаблена");setTimeout(()=>show(""),700)}tension=Math.max(6,Math.min(100,tension));slackFrames=tension<=8?slackFrames+1:0;if(tension>=(localStorage.getItem("wwTrade_net")==="1"?96:92)){breakLine();return}fishEnergy=Math.max(0,fishEnergy)}
 function fishPoints(f){if(f.name.indexOf("Трофей")!==-1)return 15;if(f.weight>=5)return 7;if(f.weight>=2)return 3;return 1}
 function updateTournament(){
  if(!tournament.active)return;
@@ -885,7 +889,7 @@ function finishTournament(){
 }
 function loop(){
  // Keep the line attached to the moving rod tip: the tip sways, and the line anchor follows it.
- if(state==="fight"){let big=Math.min(1,(fish.weight-.4)/8);const steel=localStorage.getItem("wwReward_steelControl")==="1"?0.9:1;tension+=.085*((lineUpgrade?1.2:2)+5*big+Math.random()*3)*steel;fishEnergy-=.055*((rodUpgrade?6.5:4.8)-2.3*big);if(Math.random()<.025+big*.04)tension+=(6+8*big)*steel;$("energy").style.width=fishEnergy+"%";$("danger").style.width=tension+"%";if(fishEnergy<=0)catchFish();else if(tension<=8){slackFrames++;if(slackFrames>20)escape()}else{slackFrames=0;if(tension>=(localStorage.getItem("wwTrade_net")==="1"?96:92))breakLine()}}
+ if(state==="fight"){let big=Math.min(1,(fish.weight-.4)/8);const lvBonus=Math.min(0.30,Math.max(0,(fisherLevel()-1)*0.015));const steel=localStorage.getItem("wwReward_steelControl")==="1"?0.9:1;tension+=.085*((lineUpgrade?1.2:2)+5*big+Math.random()*3)*(1-lvBonus*0.8)*steel;fishEnergy-=.055*((rodUpgrade?6.5:4.8)-1.1*big)*(1+lvBonus*0.5);if(Math.random()<.025+big*.02)tension+=(6+8*big)*steel;$("energy").style.width=fishEnergy+"%";$("danger").style.width=tension+"%";if(fishEnergy<=0)catchFish();else if(tension<=8){slackFrames++;if(slackFrames>20)escape()}else{slackFrames=0;if(tension>=(localStorage.getItem("wwTrade_net")==="1"?96:92))breakLine()}}
  requestAnimationFrame(loop)
 }
 function showCatchReveal(caught){
@@ -943,15 +947,16 @@ function renderBag(){
  if(repairButton)repairButton.style.display=basketDamaged?"block":"none";
  if(!bag.length){list.innerHTML="Пока пусто.";if(sellAll)sellAll.style.display="none";return}
  if(sellAll)sellAll.style.display="block";
- list.innerHTML=bag.map((x,i)=>{const baitable=["Плотва","Окунь","Карась","Гольян","Ёрш","Пескарь","Бычок-подкаменщик","Речной бычок","Килька","Вьюн"].includes(x.name);return `<div class="card bag-fish" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>${x.name}${x.rare?" ✨":""} — ${wwFmtWeight(x.weight)}</span><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="action" data-sell-fish="${i}">Продать · ${Math.round(fishPrice(x)*(x.rare?1.5:1))}💰</button><button class="action" data-bucket-fish="${i}">🪣 В ведро</button>${baitable?`<button class="action" data-fish-bait="${i}">🎣 На наживку</button>`:""}</div></div>`}).join("");
- list.querySelectorAll("[data-fish-bait]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.fishBait);if(!Number.isInteger(i)||!bag[i])return;const prey=bag[i];fishBait={name:prey.name,weight:prey.weight};bag.splice(i,1);try{localStorage.setItem("wwFishBag",JSON.stringify(bag));localStorage.setItem("wwFishBait",JSON.stringify(fishBait))}catch(e){}updateBaitHud();renderBag();show("🎣 "+prey.name+" выбрана как наживка. Следующий заброс привлечёт хищника!");setTimeout(()=>show(""),2200)});
+ list.innerHTML=bag.map((x,i)=>{const baitable=["Плотва","Краснопёрка","Окунь","Карась","Гольян","Ёрш","Пескарь","Бычок-подкаменщик","Речной бычок","Килька","Вьюн","Сардина"].includes(x.name)&&Number(x.weight)<=0.5;
+return `<div class="card bag-fish" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>${x.name}${x.rare?" ✨":""} — ${wwFmtWeight(x.weight)}</span><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="action" data-sell-fish="${i}">Продать · ${Math.round(fishPrice(x)*(x.rare?1.5:1))}💰</button><button class="action" data-bucket-fish="${i}">🪣 В ведро</button>${baitable?`<button class="action" data-fish-bait="${i}">🎣 На наживку</button>`:""}</div></div>`}).join("");
+ list.querySelectorAll("[data-fish-bait]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.fishBait);if(!Number.isInteger(i)||!bag[i])return;const prey=bag[i];fishBait=(fishBait&&fishBait.count)?{name:prey.name,weight:prey.weight,count:fishBait.count+1}:fishBait?{name:prey.name,weight:prey.weight,count:2}:{name:prey.name,weight:prey.weight,count:1};bag.splice(i,1);try{localStorage.setItem("wwFishBag",JSON.stringify(bag));localStorage.setItem("wwFishBait",JSON.stringify(fishBait))}catch(e){}updateBaitHud();renderBag();show("🎣 "+prey.name+" выбрана как наживка. Следующий заброс привлечёт хищника!");setTimeout(()=>show(""),2200)});
  list.querySelectorAll("[data-sell-fish]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.sellFish);if(!Number.isInteger(i)||!bag[i])return;const earned=Math.round(fishPrice(bag[i])*(bag[i].rare?1.5:1));cash+=earned;daily.earned=(Number(daily.earned)||0)+earned;daily.sold=(daily.sold||0)+1;saveDaily();updateDailyUI();bag.splice(i,1);try{localStorage.setItem("wwCash",String(cash))}catch(e){}$("cash").textContent=cash;renderBag();show("🐟 Рыба продана! +"+earned+"💰");setTimeout(()=>show(""),1600)});
  list.querySelectorAll("[data-bucket-fish]").forEach(b=>b.onclick=()=>{const i=Number(b.dataset.bucketFish);if(!Number.isInteger(i)||!bag[i])return; const fish=bag[i]; if(window.wwBucketAPI && window.wwBucketAPI.putFish(fish)){ bag.splice(i,1); try{localStorage.setItem("wwFishBag",JSON.stringify(bag))}catch(e){} renderBag(); show(fish.name+" теперь в ведре!"); setTimeout(()=>show(""),1600); if(window.wwBucketAPI.render) window.wwBucketAPI.render(); } });
  const all=$("sellAllBag");if(all)all.onclick=()=>{if(!bag.length)return;const count=bag.length;const earnedPreview=bag.reduce((n,x)=>n+Math.round(fishPrice(x)*(x.rare?1.5:1)),0);const overlay=document.createElement("div");overlay.style.cssText="position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:18px;";const box=document.createElement("div");box.style.cssText="width:min(100%,360px);background:#182b28;color:#fff;border:2px solid #c5a66b;border-radius:16px;padding:22px;text-align:center;box-shadow:0 12px 40px #0009;font-family:inherit;";const title=document.createElement("h3");title.textContent="💰 Продать всю рыбу?";title.style.cssText="margin:0 0 12px;font-size:21px";const msg=document.createElement("p");msg.textContent=`В садке ${count} рыб. Вы получите ${earnedPreview} монет. Это действие нельзя отменить.`;msg.style.cssText="line-height:1.5;margin:0 0 20px";const row=document.createElement("div");row.style.cssText="display:flex;gap:10px;justify-content:center;flex-wrap:wrap";const cancel=document.createElement("button");cancel.className="action";cancel.textContent="Отмена";const yes=document.createElement("button");yes.className="action";yes.textContent="Да, продать всю";cancel.onclick=()=>overlay.remove();yes.onclick=()=>{overlay.remove();const earned=earnedPreview;daily.sold=(daily.sold||0)+bag.length;saveDaily();updateDailyUI();bag=[];cash+=earned;try{localStorage.setItem("wwCash",String(cash));localStorage.setItem("wwFishBag","[]")}catch(e){}daily.sold=(Number(daily.sold)||0)+count;daily.earned=(Number(daily.earned)||0)+earned;$("cash").textContent=cash;saveDaily();updateDailyUI();renderBag();show("💰 Рыба продана! +"+earned);setTimeout(()=>show(""),1800)};row.append(cancel,yes);box.append(title,msg,row);overlay.append(box);overlay.addEventListener("click",e=>{if(e.target===overlay)overlay.remove()});document.body.append(overlay)};
 }
 $("keep").onclick=()=>{if(state!=="result"||!window.wwResultActionReady)return;window.wwResultActionReady=false;bag.push(fish);try{localStorage.setItem("wwFishBag",JSON.stringify(bag))}catch(e){}renderBag();$("result").style.display="none";state="idle";$("cast").style.display="block";show("")};
 $("sell").onclick=()=>{if(state!=="result"||!window.wwResultActionReady)return;window.wwResultActionReady=false;const earned=Math.round(fishPrice(fish)*(window.wwRareSaleBonus||1));cash+=earned;window.wwRareSaleBonus=1;try{var life=JSON.parse(localStorage.getItem('wwLifetimeStats')||'{"totalCaught":0,"totalSold":0,"big5":0}');life.totalSold=(Number(life.totalSold)||0)+1;localStorage.setItem('wwLifetimeStats',JSON.stringify(life))}catch(e){}daily.sold=(daily.sold||0)+1;daily.earned=(Number(daily.earned)||0)+earned;saveDaily();updateDailyUI();try{localStorage.setItem("wwCash",String(cash))}catch(e){}$("cash").textContent=cash;$("result").style.display="none";state="idle";setRodMode("idle");hideTackle();$("cast").style.display="block";show("💰 Продано за "+earned+" монет");setTimeout(()=>show(""),1500)};
-const locationCosts={mountain:0,forest:500,river:2500,north:6000,delta:12000,swamp:22000,coast:35000,jungle:52000,canyon:75000,hiddenForest:0,highLake:0,deepIsland:0,ancientDepth:0};
+const locationCosts={mountain:0,forest:500,river:10000,north:25000,delta:45000,swamp:70000,coast:110000,jungle:160000,canyon:220000,hiddenForest:350000,highLake:400000,deepIsland:450000,ancientDepth:500000};
 const secretLabels={hiddenForest:"Тайное лесное озеро",highLake:"Высокогорное озеро",deepIsland:"Островная глубина",ancientDepth:"Бездна старого озера"};
 let secretUnlocked;try{secretUnlocked=new Set(JSON.parse(localStorage.getItem("wwSecretUnlocked")||"[]"))}catch(e){secretUnlocked=new Set()}
 try{const savedSecret=localStorage.getItem("wwCurrentLocation");if(savedSecret&&["hiddenForest","highLake","deepIsland","ancientDepth"].includes(savedSecret)&&secretUnlocked.has(savedSecret))currentLocation=savedSecret}catch(e){}
@@ -1016,7 +1021,7 @@ document.querySelectorAll("#shop .buy").forEach(btn=>btn.addEventListener("click
  if(item==="line"&&lineUpgrade){show("Усиленная леска уже куплена: натяжение растёт медленнее");setTimeout(()=>show(""),1800);return}
  if(cash<info.cost){show("Недостаточно монет! Нужно "+info.cost+"💰");setTimeout(()=>show(""),1800);return}
  cash-=info.cost;try{localStorage.setItem("wwCash",String(cash))}catch(e){}$("cash").textContent=cash;
- if(item==="worm"||item==="shrimp"||item==="premium"||item==="dough"||item==="lure"){baitStock[item]++;selectedBait=item;updateBaitHud();btn.textContent="Куплено: "+(Number(btn.dataset.owned||0)+1);btn.dataset.owned=String(Number(btn.dataset.owned||0)+1)}
+ if(item==="worm"||item==="shrimp"||item==="premium"||item==="dough"||item==="lure"){baitStock[item]++;fishBait=null;selectedBait=item;updateBaitHud();btn.textContent="Куплено: "+(Number(btn.dataset.owned||0)+1);btn.dataset.owned=String(Number(btn.dataset.owned||0)+1)}
  if(item==="chum"){chumCasts+=5;updateBaitHud();btn.textContent="Прикормка активна: "+chumCasts+" забросов · поклёвка быстрее"}
   if(item==="fishfood"){ if(window.wwBucketAPI) window.wwBucketAPI.addFood(1); const n=window.wwBucketAPI?window.wwBucketAPI.getFood():0; btn.textContent="Корм куплен: "+n+" шт."; }
  if(item==="car"||item==="boat"){try{localStorage.setItem("wwOwned_"+item,"1")}catch(e){}btn.textContent="Куплено ✓";btn.disabled=true}
@@ -1030,7 +1035,7 @@ function tradeMatch(f,kind){if(kind==="any")return true;if(kind==="predator")ret
 function runFishTrade(id){const d=tradeDefs[id];if(!d)return;if(localStorage.getItem("wwTrade_"+d.key)==="1"||((id==="car"||id==="boat")&&localStorage.getItem("wwOwned_"+id)==="1")){show(d.label+" уже получен навсегда");setTimeout(()=>show(""),1600);return}const picks=[];bag.forEach((f,i)=>{if(tradeMatch(f,d.kind))picks.push(i)});if(picks.length<d.count){show("Нужно "+d.count+" подходящих рыб в садке. Сейчас: "+picks.length);setTimeout(()=>show(""),1900);return}const remove=new Set(picks.slice(0,d.count));bag=bag.filter((f,i)=>!remove.has(i));try{localStorage.setItem("wwFishBag",JSON.stringify(bag));localStorage.setItem("wwTrade_"+d.key,"1")}catch(e){}if(id==="car"){try{localStorage.setItem("wwOwned_car","1")}catch(e){}}if(id==="boat"){try{localStorage.setItem("wwOwned_boat","1")}catch(e){}}renderBag();document.querySelectorAll('.fish-trade[data-trade="'+id+'"]').forEach(b=>{b.textContent="Получено ✓";b.disabled=true});show("♻️ Обмен завершён: "+d.label+" получен навсегда!");setTimeout(()=>show(""),2000)}
 document.querySelectorAll(".fish-trade").forEach(b=>b.addEventListener("click",()=>runFishTrade(b.dataset.trade)));
 function refreshTrades(){document.querySelectorAll(".fish-trade").forEach(b=>{const d=tradeDefs[b.dataset.trade];if(d&&(localStorage.getItem("wwTrade_"+d.key)==="1"||((b.dataset.trade==="car"||b.dataset.trade==="boat")&&localStorage.getItem("wwOwned_"+b.dataset.trade)==="1"))){b.textContent="Получено ✓";b.disabled=true}})}refreshTrades();
-$("baitHud").addEventListener("click",()=>{const order=["worm","dough","shrimp","lure","premium","none"];let i=order.indexOf(selectedBait);for(let n=1;n<=order.length;n++){const k=order[(i+n)%order.length];if(k==="none"||(Number(baitStock[k])||0)>0){selectedBait=k;updateBaitHud();show(k==="none"?"Выбрано: ловля без наживки — только мелкая рыба":"Выбрана наживка: "+shopItems[k].name);setTimeout(()=>show(""),1400);return}}selectedBait="none";updateBaitHud()});
+$("baitHud").addEventListener("click",()=>{const order=["worm","dough","shrimp","lure","premium","none"];let i=order.indexOf(selectedBait);for(let n=1;n<=order.length;n++){const k=order[(i+n)%order.length];if(k==="none"||(Number(baitStock[k])||0)>0){selectedBait=k;updateBaitHud();show(k==="none"?"Выбрано: ловля без наживки — только мелкая рыба":"Выбрана наживка: "+shopItems[k].name);setTimeout(()=>show(""),1400);return}}fishBait=null;selectedBait="none";updateBaitHud()});
 updateBaitHud();
 updateDailyUI();
 
@@ -1048,7 +1053,7 @@ const WW_TOURS=[
  {loc:'north',label:'Северный трофейник',time:'13:00',target:'Редкая щука',level:14,prize:500,xp:90},
  {loc:'delta',label:'Дельта кувшинок',time:'14:00',target:'Лунный карп',level: 1,prize:400,xp:80},
  {loc:'swamp',label:'Чёрное болото',time:'15:00',target:'Чёрный сом',level: 1,prize:650,xp:110},
- {loc:'coast',label:'Прибрежный залив',time:'16:00',target:'Морской окунь',level:10,prize:300,xp:65},
+ {loc:'coast',label:'Прибрежный залив',time:'16:00',target:'Групер',level:10,prize:300,xp:65},
  {loc:'jungle',label:'Тропическая лагуна',time:'17:00',target:'Гигантский каранкс',level:18,prize:800,xp:125},
  {loc:'canyon',label:'Красный каньон',time:'18:00',target:'Золотой махсир',level:18,prize:900,xp:130}
 ];
@@ -1801,11 +1806,23 @@ document.body.appendChild(btn); })();</script>
       const sat = missed<=0 ? 100 : (missed===1 ? 55 : 20);
       const barColor = sat>=80 ? '#6fdc8c' : (sat>=45 ? '#f2c14e' : '#ff7a6a');
       return '<div style="margin:6px 0;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)">'+
-        '<div>'+(i+1)+'. <b>'+(b.name||'Рыбка')+'</b> — '+(window.wwFmtWeight?window.wwFmtWeight(b.weight):((Number(b.weight)||0).toFixed(2)+' кг'))+' <span style="opacity:.8">('+hunger+')</span> <button class="action" data-release-one="'+i+'" style="padding:4px 8px;margin-left:6px">Отпустить</button></div>'+
+        '<div>'+(i+1)+'. <b>'+(b.name||'Рыбка')+'</b> — '+(window.wwFmtWeight?window.wwFmtWeight(b.weight):((Number(b.weight)||0).toFixed(2)+' кг'))+' <span style="opacity:.8">('+hunger+')</span> <button class="action" data-sell-bucket="'+i+'" style="padding:4px 8px;margin-left:6px">💰 Продать</button><button class="action" data-release-one="'+i+'" style="padding:4px 8px;margin-left:6px">Отпустить</button></div>'+
         '<div style="margin-top:4px;display:flex;align-items:center;gap:8px;font-size:12px;opacity:.95"><span style="min-width:52px">Сытость</span><div style="flex:1;height:8px;background:rgba(255,255,255,.12);border-radius:999px;overflow:hidden"><div style="width:'+sat+'%;height:100%;background:'+barColor+';border-radius:999px"></div></div><span style="min-width:34px;text-align:right">'+sat+'%</span></div>'+
       '</div>';
     }).join('');
     info.innerHTML = list + '<div style="margin-top:8px">Корма в запасе: <b>'+food+'</b></div>';
+    info.querySelectorAll('[data-sell-bucket]').forEach(btn=>{
+      btn.onclick=()=>{
+        const idx=Number(btn.getAttribute('data-sell-bucket'));
+        const cur=getBucket();
+        if(idx<0||idx>=cur.length) return;
+        const f=cur[idx];
+        const price=Math.max(1,Math.round((Number(f.weight)||0)*25*(f.rare?1.5:1)));
+        if(typeof window.wwAddCash==='function') window.wwAddCash(price);
+        cur.splice(idx,1); setBucket(cur); render();
+        const st=$('status'); if(st){ st.textContent='💰 Рыбка из ведра продана за '+price+' монет!'; st.classList.add('show'); setTimeout(()=>{ if(st.textContent.includes('из ведра продана')){st.textContent=''; st.classList.remove('show');}},1600); }
+      };
+    });
     info.querySelectorAll('[data-release-one]').forEach(btn=>{
       btn.onclick=()=>{
         const idx=Number(btn.getAttribute('data-release-one'));
@@ -2059,154 +2076,103 @@ document.addEventListener('click', function(e){
 
 <script>
 (function() {
+    window.VK_PLAY_APP_ID = 52715;
     const LOC_CONFIG = {
-        
-        "river":    { name: "Большая река",         price: 49,  secret: false },
-        "north":    { name: "Северный трофейник",   price: 79,  secret: false },
-        "delta":    { name: "Дельта кувшинок",      price: 79,  secret: false },
-        "swamp":    { name: "Чёрное болото",        price: 79,  secret: false },
-        "coast":    { name: "Прибрежный залив",     price: 99,  secret: false },
-        "jungle":   { name: "Тропическая лагуна",   price: 99,  secret: false },
-        "canyon":   { name: "Красный каньон",       price: 99,  secret: false },
-        "hidden":   { name: "Тайное лесное озеро",  price: 149, secret: true  },
-        "alpine":   { name: "Высокогорное озеро",   price: 149, secret: true  },
-        "island":   { name: "Островная глубина",    price: 149, secret: true  },
-        "abyss":    { name: "Бездна старого озера", price: 149, secret: true  }
+        "river":        { itemdefid: 101, name: "Большая река",         price: 49,  gold: 10000,  secret: false },
+        "north":        { itemdefid: 102, name: "Северный трофейник",   price: 79,  gold: 25000,  secret: false },
+        "delta":        { itemdefid: 103, name: "Дельта кувшинок",      price: 79,  gold: 45000,  secret: false },
+        "swamp":        { itemdefid: 104, name: "Чёрное болото",        price: 79,  gold: 70000,  secret: false },
+        "coast":        { itemdefid: 105, name: "Прибрежный залив",     price: 99,  gold: 110000, secret: false },
+        "jungle":       { itemdefid: 106, name: "Тропическая лагуна",   price: 99,  gold: 160000, secret: false },
+        "canyon":       { itemdefid: 107, name: "Красный каньон",       price: 99,  gold: 220000, secret: false },
+        "hiddenForest": { itemdefid: 108, name: "Тайное лесное озеро",  price: 149, gold: 350000, secret: true  },
+        "highLake":     { itemdefid: 109, name: "Высокогорное озеро",   price: 149, gold: 400000, secret: true  },
+        "deepIsland":   { itemdefid: 110, name: "Островная глубина",    price: 149, gold: 450000, secret: true  },
+        "ancientDepth": { itemdefid: 111, name: "Бездна старого озера", price: 149, gold: 500000, secret: true  }
     };
-
-    function getSavedSet(storageKey) {
-        try {
-            let arr = JSON.parse(localStorage.getItem(storageKey) || "[]");
-            return Array.isArray(arr) ? arr : [];
-        } catch(e) { return []; }
+    function getSaved(k) { try { let a = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(a) ? a : []; } catch(e) { return []; } }
+    function isOpen(k) { return k === "mountain" || getSaved("wwUnlockedLocations").includes(k) || getSaved("wwSecretUnlocked").includes(k); }
+    function setOpen(k) {
+        let c = LOC_CONFIG[k]; if (!c) return;
+        let sk = c.secret ? "wwSecretUnlocked" : "wwUnlockedLocations";
+        let a = getSaved(sk); if (!a.includes(k)) { a.push(k); try { localStorage.setItem(sk, JSON.stringify(a)); } catch(e) {} }
     }
-
-    function isKeyUnlocked(key) {
-        if (key === "mountain") return true;
-        return getSavedSet("wwUnlockedLocations").includes(key) ||
-               getSavedSet("wwSecretUnlocked").includes(key);
-    }
-
-    function unlockKeyNow(key) {
-        let cfg = LOC_CONFIG[key];
-        if (!cfg) return;
-        let sKey = cfg.secret ? "wwSecretUnlocked" : "wwUnlockedLocations";
-        let arr = getSavedSet(sKey);
-        if (!arr.includes(key)) {
-            arr.push(key);
-            try { localStorage.setItem(sKey, JSON.stringify(arr)); } catch(e) {}
-        }
-    }
-
-    function processVKPayment(key, onSuccess) {
-        let cfg = LOC_CONFIG[key];
-        if (!cfg) return;
-        if (window.vkPlayApi && typeof window.vkPlayApi.showPayment === "function") {
-            window.vkPlayApi.showPayment({
-                id: "loc_" + key,
-                name: "Водоём: " + cfg.name,
-                price: cfg.price
+    function payVK(key, cb) {
+        let cfg = LOC_CONFIG[key]; if (!cfg) return;
+        const done = () => { setOpen(key); if (cb) cb(); };
+        const p = { itemdefid: cfg.itemdefid, id: cfg.itemdefid, name: "Водоём: " + cfg.name, price: cfg.price, currency: "RUB" };
+        if (window.vkPlayApi) {
+            if (window.vkPlayApi.registerCallback) window.vkPlayApi.registerCallback("paymentReceived", d => { if (d && (d.status==="ok"||d.status==="success")) done(); });
+            if (window.vkPlayApi.paymentFrame) window.vkPlayApi.paymentFrame(p);
+            else if (window.vkPlayApi.showPayment) window.vkPlayApi.showPayment(p);
+        } else if (window.vkPlayReady && window.vkPlayReady.then) {
+            window.vkPlayReady.then(api => {
+                if (api) { window.vkPlayApi = api; payVK(key, cb); }
+                else if (location.protocol === "file:" && confirm("Локальный тест (ID " + cfg.itemdefid + "): открыть «" + cfg.name + "» за " + cfg.price + " ₽?")) done();
             });
-            window.vkPlayApi.registerCallback("paymentReceived", function(data) {
-                if (data && data.status === "ok") {
-                    unlockKeyNow(key);
-                    if (onSuccess) onSuccess();
-                }
-            });
-        } else {
-            if (confirm("Открыть водоём «" + cfg.name + "» за " + cfg.price + " ₽? (Тестовый режим VK Play)")) {
-                unlockKeyNow(key);
-                if (onSuccess) onSuccess();
-            }
-        }
+        } else if (location.protocol === "file:" && confirm("Локальный тест (ID " + cfg.itemdefid + "): открыть «" + cfg.name + "» за " + cfg.price + " ₽?")) done();
     }
-
-    const origSelect = window.selectLocation;
-    if (typeof origSelect === "function") {
-        window.selectLocation = function(key, forceBuy) {
-            if (LOC_CONFIG[key] && !isKeyUnlocked(key)) {
-                processVKPayment(key, function() {
-                    localStorage.setItem("wwCurrentLocation", key);
-                    location.reload();
-                });
-                return;
-            }
-            return origSelect(key, forceBuy);
+    function askDual(key, buyGoldFn) {
+        let cfg = LOC_CONFIG[key]; if (!cfg) return;
+        let cur = Number(localStorage.getItem("wwCash") || 0), ok = cur >= cfg.gold, fmt = cfg.gold.toLocaleString("ru-RU");
+        let ov = document.createElement("div"); ov.style.cssText = "position:fixed;inset:0;z-index:100001;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:18px;";
+        let box = document.createElement("div"); box.style.cssText = "width:min(100%,380px);background:#182b28;color:#fff;border:2px solid #c5a66b;border-radius:16px;padding:22px;text-align:center;";
+        box.innerHTML = "<h3 style='margin:0 0 10px'>🗺 Открыть «" + cfg.name + "»</h3><p style='margin:0 0 16px'>Выберите способ оплаты:</p>";
+        let b1 = document.createElement("button"); b1.className = "action"; b1.style.cssText = "width:100%;padding:12px;margin-bottom:10px;" + (ok ? "" : "opacity:.5;");
+        b1.textContent = "💰 За " + fmt + " монет" + (ok ? "" : " (не хватает)");
+        b1.onclick = () => {
+            if (!ok) { alert("Недостаточно монет! Нужно " + fmt + " 💰"); return; }
+            ov.remove();
+            if (cfg.secret) { localStorage.setItem("wwCash", String(cur - cfg.gold)); setOpen(key); localStorage.setItem("wwCurrentLocation", key); location.reload(); }
+            else buyGoldFn();
         };
+        let b2 = document.createElement("button"); b2.className = "action"; b2.style.cssText = "width:100%;padding:12px;margin-bottom:10px;background:#2b6cb0;";
+        b2.textContent = "⚡ За " + cfg.price + " ₽ (VK Play)";
+        b2.onclick = () => { ov.remove(); payVK(key, () => { localStorage.setItem("wwCurrentLocation", key); location.reload(); }); };
+        let b3 = document.createElement("button"); b3.className = "action"; b3.style.cssText = "width:100%;padding:8px;opacity:.7;"; b3.textContent = "Отмена"; b3.onclick = () => ov.remove();
+        box.append(b1, b2, b3); ov.appendChild(box); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.appendChild(ov);
     }
-
-    setInterval(function() {
-        document.querySelectorAll("button").forEach(function(btn) {
-            let txt = btn.textContent || "";
-
-            if (txt.includes("Купить машину") || txt.includes("Обменять 800 рыб") ||
-                txt.includes("Купить экспедиционную лодку") ||
-                txt.includes("Перейти к выбору локации")) {
-                let card = btn.closest("div");
-                if (card && card.parentElement && card.textContent.length < 450) {
-                    card.style.display = "none";
-                }
-                return;
+    const orig = window.selectLocation;
+    if (orig) window.selectLocation = function(k, f) { if (LOC_CONFIG[k] && !isOpen(k)) { askDual(k, () => orig(k, true)); return; } return orig(k, f); };
+    setInterval(() => {
+        document.querySelectorAll("button").forEach(btn => {
+            let t = btn.textContent || "";
+            if (t.includes("Купить машину") || t.includes("Обменять 800 рыб") || t.includes("Купить экспедиционную лодку") || t.includes("Перейти к выбору локации")) {
+                let c = btn.closest("div"); if (c && c.textContent.length < 450) c.style.display = "none"; return;
             }
-
-            for (let key in LOC_CONFIG) {
-                let cfg = LOC_CONFIG[key];
-                if (!cfg.secret && txt.includes(cfg.name)) {
-                    let opened = isKeyUnlocked(key);
-                    if (txt.includes("💰") || txt.includes("₽") || txt.includes("открыто")) {
-                        btn.textContent = btn.textContent
-                            .replace(/🔒\s*[\d\s]+💰/, opened ? "✅ открыто" : "🔒 " + cfg.price + " ₽")
-                            .replace(/🔒\s*\d+\s*₽/, opened ? "✅ открыто" : "🔒 " + cfg.price + " ₽");
-                    }
+            for (let k in LOC_CONFIG) {
+                let c = LOC_CONFIG[k], fmt = c.gold.toLocaleString("ru-RU");
+                if (!c.secret && t.includes(c.name) && (t.includes("💰") || t.includes("₽") || t.includes("открыто"))) {
+                    btn.textContent = btn.textContent.replace(/🔒.*/, isOpen(k) ? "✅ открыто" : "🔒 " + fmt + "💰 / " + c.price + " ₽");
                 }
-            }
-
-            if (txt.includes("Купить внедорожник и открыть") || txt.includes("Купить особую лодку и открыть") || btn.dataset.vkSecretKey) {
-                let card = btn.closest("div");
-                if (card) {
-                    for (let key in LOC_CONFIG) {
-                        let cfg = LOC_CONFIG[key];
-                        if (cfg.secret && card.textContent.includes(cfg.name)) {
-                            btn.dataset.vkSecretKey = key;
-                            let opened = isKeyUnlocked(key);
-                            btn.textContent = opened ? "🎣 Отправиться на водоём" : "🔒 Открыть экспедицию за " + cfg.price + " ₽";
-                            btn.onclick = function(e) {
-                                e.stopImmediatePropagation();
-                                e.preventDefault();
-                                if (isKeyUnlocked(key)) {
-                                    window.selectLocation(key, false);
-                                } else {
-                                    processVKPayment(key, function() {
-                                        localStorage.setItem("wwCurrentLocation", key);
-                                        location.reload();
-                                    });
-                                }
-                            };
-                            card.querySelectorAll("div, span, p").forEach(function(sub) {
-                                if (sub.children.length === 0 && (sub.textContent.includes("Внедорожник +") || sub.textContent.includes("Особая лодка +") || sub.textContent.includes("Доступ к экспедиции"))) {
-                                    sub.textContent = opened ? "✅ Экспедиция оплачена" : "🔒 Доступ к экспедиции: " + cfg.price + " ₽";
-                                }
-                            });
-                            break;
-                        }
-                    }
+                if (c.secret && btn.closest("div") && btn.closest("div").textContent.includes(c.name) && (t.includes("Купить внедорожник") || t.includes("Купить особую лодку") || btn.dataset.vkS)) {
+                    btn.dataset.vkS = k;
+                    btn.textContent = isOpen(k) ? "🎣 Отправиться на водоём" : "🔒 " + fmt + "💰 или " + c.price + " ₽";
+                    btn.onclick = e => { e.stopImmediatePropagation(); e.preventDefault(); if (isOpen(k)) window.selectLocation(k, false); else askDual(k, () => {}); };
                 }
             }
         });
-
-        document.querySelectorAll("h2, h3, div").forEach(function(el) {
-            if (el.children.length === 0 && el.textContent.includes("Транспорт для секретных экспедиций")) {
-                el.style.display = "none";
-            }
-        });
+        document.querySelectorAll("h2, h3, div").forEach(el => { if (el.children.length === 0 && el.textContent.includes("Транспорт для секретных экспедиций")) el.style.display = "none"; });
     }, 300);
 })();
 </script>
-
-
+<script id="ww-career-bonus-badge">
+setInterval(function() {
+    var card = document.getElementById("wwLevelCardV25") || document.getElementById("wwLevelCard");
+    if (!card) return;
+    var lv = (typeof window.wwFisherLevel === "function") ? window.wwFisherLevel() : 1;
+    var bonus = Math.min(30, Math.max(0, (lv - 1) * 1.5)).toFixed(1).replace(".0", "");
+    var el = document.getElementById("wwSkillBonusLine");
+    if (!el) {
+        el = document.createElement("div");
+        el.id = "wwSkillBonusLine";
+        el.style.cssText = "margin-top:8px;color:#8ff0c8;font-weight:700;font-size:14px;";
+        card.appendChild(el);
+    }
+    el.textContent = "🎣 Бонус мастерства при вываживании: +" + bonus + "%";
+}, 400);
 </script>
-</body>
-</html>
+
 <style id="ww-v28-hud-tuning">
 /* Keep the bait selector separate from the day/time status. */
 #baitHud{left:3%!important;right:auto!important;top:calc(env(safe-area-inset-top,0px) + 68px)!important;transform:none!important;max-width:44%!important;font-size:13px!important;padding:8px 10px!important;}
@@ -2778,3 +2744,6 @@ body[data-ww-location="deepIsland"] #waterAnim.ww-water-gl{top:56%!important}
  window.wwAlignCast=align;
 })();
 </script>
+
+</body>
+</html>
